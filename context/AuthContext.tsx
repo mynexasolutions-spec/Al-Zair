@@ -75,8 +75,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { success: true };
       }
       return { success: false, message: json.message || 'Invalid credentials' };
-    } catch (err: any) {
-      return { success: false, message: err?.message || 'Login failed' };
+    } catch {
+      return {
+        success: false,
+        message: 'Unable to reach the login service. Please check your connection and try again.',
+      };
     }
   };
 
@@ -98,8 +101,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { success: true };
       }
       return { success: false, message: json.message || 'Registration failed' };
-    } catch (err: any) {
-      return { success: false, message: err?.message || 'Registration failed' };
+    } catch {
+      return {
+        success: false,
+        message: 'Unable to reach the signup service. Please check your connection and try again.',
+      };
     }
   };
 

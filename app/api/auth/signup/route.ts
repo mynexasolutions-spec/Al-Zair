@@ -27,15 +27,26 @@ export async function POST(req: Request) {
     }
 
     // Check existing customer in Supabase
-    const { data: existing } = await supabaseAdmin
+    const { data: existing, error: lookupError } = await supabaseAdmin
       .from('customers')
       .select('id')
       .eq('email', cleanEmail)
       .maybeSingle();
 
+    if (lookupError) {
+      console.error('[auth/signup] customer lookup failed', {
+        code: lookupError.code,
+        message: lookupError.message,
+      });
+      return NextResponse.json(
+        { success: false, message: 'Signup service is temporarily unavailable. Please try again.' },
+        { status: 503 }
+      );
+    }
+
     if (existing) {
       return NextResponse.json(
-        { success: false, message: 'An account with this email already exists. Please log in.' },
+        { success: false, message: 'An account with this email already exists. Please sign in to continue.' },
         { status: 409 }
       );
     }
@@ -58,9 +69,19 @@ export async function POST(req: Request) {
     const { error: insertErr } = await supabaseAdmin.from('customers').insert([newCustomer]);
 
     if (insertErr) {
+      console.error('[auth/signup] customer insert failed', {
+        code: insertErr.code,
+        message: insertErr.message,
+      });
+      const isDuplicate = insertErr.code === '23505';
       return NextResponse.json(
-        { success: false, message: insertErr.message || 'Failed to create account in database' },
-        { status: 500 }
+        {
+          success: false,
+          message: isDuplicate
+            ? 'An account with this email already exists. Please sign in to continue.'
+            : 'Signup service is temporarily unavailable. Please try again.',
+        },
+        { status: isDuplicate ? 409 : 503 }
       );
     }
 
@@ -92,10 +113,11 @@ export async function POST(req: Request) {
     });
 
     return response;
-  } catch (err: any) {
+  } catch (err: unknown) {
+    console.error('[auth/signup] unexpected error', err);
     return NextResponse.json(
-      { success: false, message: err?.message || 'Failed to create account' },
-      { status: 500 }
+      { success: false, message: 'Signup service is temporarily unavailable. Please try again.' },
+      { status: 503 }
     );
   }
 }

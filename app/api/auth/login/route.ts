@@ -23,9 +23,27 @@ export async function POST(req: Request) {
       .eq('email', cleanEmail)
       .maybeSingle();
 
-    if (error || !data || data.password !== password) {
+    if (error) {
+      console.error('[auth/login] customer lookup failed', {
+        code: error.code,
+        message: error.message,
+      });
       return NextResponse.json(
-        { success: false, message: 'Invalid email or password. Please check and try again.' },
+        { success: false, message: 'Login service is temporarily unavailable. Please try again.' },
+        { status: 503 }
+      );
+    }
+
+    if (!data) {
+      return NextResponse.json(
+        { success: false, message: 'No account found for this email. Please create an account first.' },
+        { status: 401 }
+      );
+    }
+
+    if (data.password !== password) {
+      return NextResponse.json(
+        { success: false, message: 'The password is incorrect. Please try again.' },
         { status: 401 }
       );
     }
@@ -58,10 +76,11 @@ export async function POST(req: Request) {
     });
 
     return response;
-  } catch (err: any) {
+  } catch (err: unknown) {
+    console.error('[auth/login] unexpected error', err);
     return NextResponse.json(
-      { success: false, message: err?.message || 'Login failed' },
-      { status: 500 }
+      { success: false, message: 'Login service is temporarily unavailable. Please try again.' },
+      { status: 503 }
     );
   }
 }

@@ -5,7 +5,26 @@
 -- 1. EXTENSIONS
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
--- 2. STANDALONE ADMINS TABLE (No Supabase Auth required)
+-- 2. CUSTOMER ACCOUNTS (used by /api/auth/login and /api/auth/signup)
+CREATE TABLE IF NOT EXISTS public.customers (
+    id TEXT PRIMARY KEY,
+    full_name TEXT NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    password TEXT NOT NULL,
+    phone TEXT DEFAULT '',
+    address TEXT DEFAULT '',
+    city TEXT DEFAULT '',
+    postal_code TEXT DEFAULT '',
+    state TEXT DEFAULT '',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+ALTER TABLE public.customers ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Allow all on customers" ON public.customers;
+CREATE INDEX IF NOT EXISTS customers_email_idx ON public.customers (lower(email));
+
+-- 3. STANDALONE ADMINS TABLE (No Supabase Auth required)
 CREATE TABLE IF NOT EXISTS public.admins (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     email TEXT UNIQUE NOT NULL,
@@ -188,34 +207,48 @@ ALTER TABLE public.gallery_videos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.homepage_content ENABLE ROW LEVEL SECURITY;
 
 -- Gallery: Public can view, Admins can manage
+DROP POLICY IF EXISTS "Public can view gallery" ON public.gallery;
 CREATE POLICY "Public can view gallery" ON public.gallery FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Admins can manage gallery" ON public.gallery;
 CREATE POLICY "Admins can manage gallery" ON public.gallery FOR ALL USING (true);
 
 DROP POLICY IF EXISTS "Public can view gallery videos" ON public.gallery_videos;
 CREATE POLICY "Public can view gallery videos" ON public.gallery_videos FOR SELECT USING (true);
 
 -- Homepage Content: Public can read, Admins can update
+DROP POLICY IF EXISTS "Public can view homepage content" ON public.homepage_content;
 CREATE POLICY "Public can view homepage content" ON public.homepage_content FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Admins can manage homepage content" ON public.homepage_content;
 CREATE POLICY "Admins can manage homepage content" ON public.homepage_content FOR ALL USING (true);
 
 -- Products: Everyone can read, only Admins / Service Role can modify
+DROP POLICY IF EXISTS "Public can view products" ON public.products;
 CREATE POLICY "Public can view products" ON public.products FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Admins can manage products" ON public.products;
 CREATE POLICY "Admins can manage products" ON public.products FOR ALL USING (true);
 
 -- Orders: Public can create, Admins can view/manage all
+DROP POLICY IF EXISTS "Public can create orders" ON public.orders;
 CREATE POLICY "Public can create orders" ON public.orders FOR INSERT WITH CHECK (true);
+DROP POLICY IF EXISTS "Admins can manage orders" ON public.orders;
 CREATE POLICY "Admins can manage orders" ON public.orders FOR ALL USING (true);
 
 -- Order Items: Public can create, Admins can manage
+DROP POLICY IF EXISTS "Public can create order items" ON public.order_items;
 CREATE POLICY "Public can create order items" ON public.order_items FOR INSERT WITH CHECK (true);
+DROP POLICY IF EXISTS "Admins can manage order items" ON public.order_items;
 CREATE POLICY "Admins can manage order items" ON public.order_items FOR ALL USING (true);
 
 -- Inquiries: Public can insert, Admins can view/update
+DROP POLICY IF EXISTS "Public can insert inquiries" ON public.contact_inquiries;
 CREATE POLICY "Public can insert inquiries" ON public.contact_inquiries FOR INSERT WITH CHECK (true);
+DROP POLICY IF EXISTS "Admins can manage inquiries" ON public.contact_inquiries;
 CREATE POLICY "Admins can manage inquiries" ON public.contact_inquiries FOR ALL USING (true);
 
 -- Newsletter Subscribers: Public can insert, Admins can manage
+DROP POLICY IF EXISTS "Public can subscribe to newsletter" ON public.newsletter_subscribers;
 CREATE POLICY "Public can subscribe to newsletter" ON public.newsletter_subscribers FOR INSERT WITH CHECK (true);
+DROP POLICY IF EXISTS "Admins can manage newsletter subscribers" ON public.newsletter_subscribers;
 CREATE POLICY "Admins can manage newsletter subscribers" ON public.newsletter_subscribers FOR ALL USING (true);
 
 -- ==========================================================
