@@ -82,14 +82,46 @@ CREATE TABLE IF NOT EXISTS public.orders (
     order_status TEXT NOT NULL DEFAULT 'pending' CHECK (order_status IN ('pending', 'processing', 'shipped', 'delivered', 'cancelled')),
     payment_method TEXT DEFAULT 'cod' CHECK (payment_method IN ('cod', 'online', 'upi')),
     notes TEXT,
+    coupon_code TEXT,
+    razorpay_order_id TEXT,
+    razorpay_payment_id TEXT,
+    razorpay_signature TEXT,
     tracking_url TEXT,
     shipping_partner TEXT,
+    shiprocket_order_id TEXT,
+    shiprocket_shipment_id TEXT,
+    shiprocket_awb_code TEXT,
+    guest_tracking_token_hash TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS tracking_url TEXT;
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS shipping_partner TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS coupon_code TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS razorpay_order_id TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS razorpay_payment_id TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS razorpay_signature TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS shiprocket_order_id TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS shiprocket_shipment_id TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS shiprocket_awb_code TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS guest_tracking_token_hash TEXT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS orders_razorpay_order_id_idx
+  ON public.orders (razorpay_order_id)
+  WHERE razorpay_order_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS orders_shiprocket_order_id_idx
+  ON public.orders (shiprocket_order_id)
+  WHERE shiprocket_order_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS orders_shiprocket_shipment_id_idx
+  ON public.orders (shiprocket_shipment_id)
+  WHERE shiprocket_shipment_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS orders_guest_tracking_token_hash_idx
+  ON public.orders (guest_tracking_token_hash)
+  WHERE guest_tracking_token_hash IS NOT NULL;
 
 -- 5. ORDER ITEMS TABLE
 CREATE TABLE IF NOT EXISTS public.order_items (
@@ -229,15 +261,17 @@ CREATE POLICY "Admins can manage products" ON public.products FOR ALL USING (tru
 
 -- Orders: Public can create, Admins can view/manage all
 DROP POLICY IF EXISTS "Public can create orders" ON public.orders;
-CREATE POLICY "Public can create orders" ON public.orders FOR INSERT WITH CHECK (true);
+CREATE POLICY "Public can create orders" ON public.orders FOR INSERT TO anon, authenticated WITH CHECK (guest_tracking_token_hash IS NULL);
 DROP POLICY IF EXISTS "Admins can manage orders" ON public.orders;
-CREATE POLICY "Admins can manage orders" ON public.orders FOR ALL USING (true);
+DROP POLICY IF EXISTS "Service role can manage orders" ON public.orders;
+CREATE POLICY "Service role can manage orders" ON public.orders FOR ALL TO service_role USING (true) WITH CHECK (true);
 
 -- Order Items: Public can create, Admins can manage
 DROP POLICY IF EXISTS "Public can create order items" ON public.order_items;
-CREATE POLICY "Public can create order items" ON public.order_items FOR INSERT WITH CHECK (true);
+CREATE POLICY "Public can create order items" ON public.order_items FOR INSERT TO anon, authenticated WITH CHECK (true);
 DROP POLICY IF EXISTS "Admins can manage order items" ON public.order_items;
-CREATE POLICY "Admins can manage order items" ON public.order_items FOR ALL USING (true);
+DROP POLICY IF EXISTS "Service role can manage order items" ON public.order_items;
+CREATE POLICY "Service role can manage order items" ON public.order_items FOR ALL TO service_role USING (true) WITH CHECK (true);
 
 -- Inquiries: Public can insert, Admins can view/update
 DROP POLICY IF EXISTS "Public can insert inquiries" ON public.contact_inquiries;

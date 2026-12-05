@@ -50,6 +50,10 @@ CREATE TABLE IF NOT EXISTS public.orders (
     notes TEXT,
     tracking_url TEXT,
     shipping_partner TEXT,
+    shiprocket_order_id TEXT,
+    shiprocket_shipment_id TEXT,
+    shiprocket_awb_code TEXT,
+    guest_tracking_token_hash TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
@@ -58,10 +62,57 @@ ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS customer_id TEXT;
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS items JSONB DEFAULT '[]'::jsonb;
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS tracking_url TEXT;
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS shipping_partner TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS coupon_code TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS razorpay_order_id TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS razorpay_payment_id TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS razorpay_signature TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS shiprocket_order_id TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS shiprocket_shipment_id TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS shiprocket_awb_code TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS guest_tracking_token_hash TEXT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS orders_razorpay_order_id_idx
+  ON public.orders (razorpay_order_id)
+  WHERE razorpay_order_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS orders_shiprocket_order_id_idx
+  ON public.orders (shiprocket_order_id)
+  WHERE shiprocket_order_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS orders_shiprocket_shipment_id_idx
+  ON public.orders (shiprocket_shipment_id)
+  WHERE shiprocket_shipment_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS orders_guest_tracking_token_hash_idx
+  ON public.orders (guest_tracking_token_hash)
+  WHERE guest_tracking_token_hash IS NOT NULL;
 
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Allow all on orders" ON public.orders;
-CREATE POLICY "Allow all on orders" ON public.orders FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Public can create orders" ON public.orders;
+DROP POLICY IF EXISTS "Service role can manage orders" ON public.orders;
+CREATE POLICY "Public can create orders" ON public.orders FOR INSERT TO anon, authenticated WITH CHECK (guest_tracking_token_hash IS NULL);
+CREATE POLICY "Service role can manage orders" ON public.orders FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+CREATE TABLE IF NOT EXISTS public.order_items (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    order_id UUID REFERENCES public.orders(id) ON DELETE CASCADE,
+    product_id TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    product_image TEXT,
+    price NUMERIC(10, 2) NOT NULL,
+    quantity INTEGER NOT NULL DEFAULT 1,
+    weight TEXT,
+    total_price NUMERIC(10, 2) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+ALTER TABLE public.order_items ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Allow all on order_items" ON public.order_items;
+DROP POLICY IF EXISTS "Public can create order items" ON public.order_items;
+DROP POLICY IF EXISTS "Service role can manage order items" ON public.order_items;
+CREATE POLICY "Public can create order items" ON public.order_items FOR INSERT TO anon, authenticated WITH CHECK (true);
+CREATE POLICY "Service role can manage order items" ON public.order_items FOR ALL TO service_role USING (true) WITH CHECK (true);
 
 -- 3. PRODUCTS TABLE & COUPON CODE COLUMNS
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS coupon_code TEXT DEFAULT '';

@@ -59,6 +59,9 @@ export interface Order {
   notes?: string;
   tracking_url?: string | null;
   shipping_partner?: string | null;
+  shiprocket_order_id?: string | null;
+  shiprocket_shipment_id?: string | null;
+  shiprocket_awb_code?: string | null;
   created_at: string;
   updated_at?: string;
 }
@@ -85,6 +88,7 @@ export default function AdminOrdersPage() {
   const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
   const [shippingForm, setShippingForm] = useState({ trackingUrl: '', shippingPartner: '' });
   const [savingShipping, setSavingShipping] = useState(false);
+  const [shiprocketAction, setShiprocketAction] = useState<'send' | 'book' | null>(null);
 
   // Toast
   const [toastMsg, setToastMsg] = useState('');
@@ -205,6 +209,69 @@ export default function AdminOrdersPage() {
       showToast(error instanceof Error ? error.message : 'Failed to save shipping details');
     } finally {
       setSavingShipping(false);
+    }
+  };
+
+  const applyShiprocketOrderUpdate = (updatedOrder: Order) => {
+    setOrders((current) =>
+      current.map((order) =>
+        order.id === updatedOrder.id || order.order_number === updatedOrder.order_number
+          ? updatedOrder
+          : order
+      )
+    );
+    setSelectedOrder(updatedOrder);
+    setShippingForm({
+      trackingUrl: updatedOrder.tracking_url || '',
+      shippingPartner: updatedOrder.shipping_partner || '',
+    });
+  };
+
+  const handleSendToShiprocket = async () => {
+    if (!selectedOrder) return;
+    setShiprocketAction('send');
+
+    try {
+      const res = await fetch('/api/admin/orders/shiprocket', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: selectedOrder.id }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error || 'Failed to send order to Shiprocket');
+      }
+
+      applyShiprocketOrderUpdate(json.data as Order);
+      showToast('Order sent to Shiprocket');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Failed to send order to Shiprocket');
+    } finally {
+      setShiprocketAction(null);
+    }
+  };
+
+  const handleBookShiprocketPickup = async () => {
+    if (!selectedOrder) return;
+    setShiprocketAction('book');
+
+    try {
+      const res = await fetch('/api/admin/orders/shiprocket/book', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: selectedOrder.id }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error || 'Failed to book Shiprocket pickup');
+      }
+
+      applyShiprocketOrderUpdate(json.data as Order);
+      showToast('AWB assigned and pickup requested');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Failed to book Shiprocket pickup');
+    } finally {
+      setShiprocketAction(null);
     }
   };
 
@@ -656,6 +723,49 @@ export default function AdminOrdersPage() {
                     <span className="text-base text-[#d6b15e]">₹{Number(selectedOrder.total_amount).toLocaleString('en-IN')}</span>
                   </div>
                 </div>
+              </div>
+
+              <div className="rounded-2xl border border-sky-400/20 bg-sky-400/5 p-4 sm:p-5">
+                <div className="mb-4">
+                  <h4 className="text-sm font-bold text-white">Shiprocket fulfillment</h4>
+                  <p className="mt-1 text-xs text-white/55">
+                    Create the shipment first, then assign an AWB and request pickup.
+                  </p>
+                </div>
+
+                {selectedOrder.shiprocket_order_id ? (
+                  <div className="space-y-1 text-xs text-white/70">
+                    <p>Shiprocket order: <span className="font-mono text-white">{selectedOrder.shiprocket_order_id}</span></p>
+                    <p>Shipment: <span className="font-mono text-white">{selectedOrder.shiprocket_shipment_id || '—'}</span></p>
+                    <p>AWB: <span className="font-mono text-white">{selectedOrder.shiprocket_awb_code || 'Not assigned yet'}</span></p>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleSendToShiprocket()}
+                    disabled={shiprocketAction !== null}
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-sky-400 px-4 py-2.5 text-xs font-bold text-slate-950 transition hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                  >
+                    {shiprocketAction === 'send' ? <Loader2 size={15} className="animate-spin" /> : <Truck size={15} />}
+                    {shiprocketAction === 'send' ? 'Sending…' : 'Send to Shiprocket'}
+                  </button>
+                )}
+
+                {selectedOrder.shiprocket_shipment_id && selectedOrder.order_status !== 'shipped' && (
+                  <button
+                    type="button"
+                    onClick={() => void handleBookShiprocketPickup()}
+                    disabled={shiprocketAction !== null}
+                    className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-sky-300/50 px-4 py-2.5 text-xs font-bold text-sky-200 transition hover:bg-sky-300/10 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                  >
+                    {shiprocketAction === 'book' ? <Loader2 size={15} className="animate-spin" /> : <Truck size={15} />}
+                    {shiprocketAction === 'book'
+                      ? 'Booking pickup…'
+                      : selectedOrder.shiprocket_awb_code
+                        ? 'Retry pickup request'
+                        : 'Assign AWB & request pickup'}
+                  </button>
+                )}
               </div>
 
               <form

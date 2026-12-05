@@ -7,8 +7,6 @@ import {
   ChevronRight,
   CreditCard,
   FileText,
-  Lock,
-  LogIn,
   Minus,
   Package,
   Plus,
@@ -20,7 +18,6 @@ import {
   Trash2,
   Truck,
   User,
-  UserPlus,
   X,
 } from 'lucide-react';
 import Image from 'next/image';
@@ -31,9 +28,65 @@ import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
 import { Product } from '@/data/catalog';
 
+type RazorpayCheckoutResponse = {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+};
+
+type RazorpayCheckoutOptions = {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  prefill: {
+    name: string;
+    email: string;
+    contact: string;
+  };
+  theme: { color: string };
+  handler: (response: RazorpayCheckoutResponse) => void;
+  modal: { ondismiss: () => void };
+};
+
+type OrderConfirmation = {
+  order_number: string;
+  total_amount: number;
+  shipping_address: string;
+  city: string;
+  state: string;
+  postal_code: string;
+  payment_method: string;
+  order_status?: string;
+  guestTrackingToken?: string | null;
+};
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: RazorpayCheckoutOptions) => { open: () => void };
+  }
+}
+
+function loadRazorpayScript(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (window.Razorpay) {
+      resolve();
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Unable to load Razorpay Checkout.'));
+    document.body.appendChild(script);
+  });
+}
+
 export function CartContent() {
   const { cart, removeFromCart, updateQuantity, clearCart, subtotal } = useCart();
-  const { user, loading: authLoading } = useAuth();
+  const { user } = useAuth();
   const searchParams = useSearchParams();
   const initialCoupon = searchParams.get('coupon') || '';
 
@@ -47,7 +100,7 @@ export function CartContent() {
   // Checkout State
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
-  const [orderSuccess, setOrderSuccess] = useState<any | null>(null);
+  const [orderSuccess, setOrderSuccess] = useState<OrderConfirmation | null>(null);
 
   // Checkout Form Data
   const [shippingForm, setShippingForm] = useState({
@@ -265,19 +318,92 @@ export function CartContent() {
         notes: shippingForm.notes.trim(),
       };
 
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      if (shippingForm.paymentMethod === 'online') {
+        await loadRazorpayScript();
+        const createResponse = await fetch('/api/payments/razorpay/order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const createJson = await createResponse.json();
 
-      const json = await res.json();
-      if (res.ok && json.success && json.data) {
-        setOrderSuccess(json.data);
-        clearCart();
+        if (!createResponse.ok || !createJson.success || !createJson.data?.order) {
+          throw new Error(createJson.message || 'Unable to start online payment.');
+        }
+
+        const Razorpay = window.Razorpay;
+        if (!Razorpay) {
+          throw new Error('Razorpay Checkout is unavailable. Please try again.');
+        }
+
         setIsCheckoutOpen(false);
+        await new Promise<void>((resolve, reject) => {
+          const checkout = new Razorpay({
+            key: createJson.data.key,
+            amount: createJson.data.order.amount,
+            currency: createJson.data.order.currency,
+            name: 'Alzair',
+            description: 'Premium dates and dry fruits',
+            order_id: createJson.data.order.id,
+            prefill: {
+              name: shippingForm.fullName.trim(),
+              email: shippingForm.email.trim() || user?.email || '',
+              contact: shippingForm.phone.trim(),
+            },
+            theme: { color: '#b89047' },
+            handler: (response) => {
+              void (async () => {
+                try {
+                  const verifyResponse = await fetch('/api/payments/razorpay/verify', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(response),
+                  });
+                  const verifyJson = await verifyResponse.json();
+
+                  if (!verifyResponse.ok || !verifyJson.success || !verifyJson.data) {
+                    throw new Error(verifyJson.message || 'Payment verification failed.');
+                  }
+
+                  setOrderSuccess({
+                    ...verifyJson.data,
+                    guestTrackingToken: createJson.data.guestTrackingToken || null,
+                  });
+                  clearCart();
+                  resolve();
+                } catch (error: unknown) {
+                  reject(error);
+                }
+              })();
+            },
+            modal: {
+              ondismiss: () => {
+                setIsCheckoutOpen(true);
+                reject(new Error('Payment was cancelled.'));
+              },
+            },
+          });
+
+          checkout.open();
+        });
       } else {
-        throw new Error(json.message || 'Failed to place order');
+        const res = await fetch('/api/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+
+        const json = await res.json();
+        if (res.ok && json.success && json.data) {
+          setOrderSuccess({
+            ...json.data,
+            guestTrackingToken: json.guestTrackingToken || null,
+          });
+          clearCart();
+          setIsCheckoutOpen(false);
+        } else {
+          throw new Error(json.message || 'Failed to place order');
+        }
       }
     } catch (err: any) {
       alert(err?.message || 'Error processing order. Please try again.');
@@ -286,56 +412,7 @@ export function CartContent() {
     }
   };
 
-  // 1. AUTHENTICATION PROTECTION CHECK
-  if (authLoading) {
-    return (
-      <section className="bg-[#f5f0e7] px-5 py-24 text-center">
-        <div className="mx-auto max-w-md">
-          <div className="h-10 w-10 border-3 border-[#c49a4a] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-          <p className="text-sm font-sans text-[#786e60] tracking-wide">Checking customer session...</p>
-        </div>
-      </section>
-    );
-  }
-
-  if (!user) {
-    return (
-      <section className="bg-[#f5f0e7] px-5 py-20 sm:py-28 font-sans text-[#171513]">
-        <div className="mx-auto max-w-lg rounded-3xl border border-[#dccbb4] bg-[#fdfbf7] p-8 sm:p-12 shadow-[0_20px_50px_rgba(72,53,35,0.08)] text-center">
-          <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-[#c49a4a]/50 bg-[#ede5d8] text-[#8a6828] shadow-sm">
-            <Lock size={28} />
-          </div>
-          <span className="text-[11px] font-bold uppercase tracking-[.25em] text-[#a9823b]">
-            Account Access Required
-          </span>
-          <h2 className="mt-3 font-serif text-3xl font-medium sm:text-4xl text-[#1a1714]">
-            Sign In to View Cart
-          </h2>
-          <p className="mt-3 text-xs sm:text-sm text-[#786e60] leading-relaxed">
-            To view your shopping bag, apply exclusive discounts, and complete your order, please log in to your Alzair account.
-          </p>
-          <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
-            <Link
-              href="/login?redirect=/cart"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#b89047] px-7 py-3.5 text-xs font-bold tracking-wider text-[#171513] transition hover:bg-[#a67e35] shadow-md"
-            >
-              <LogIn size={15} />
-              <span>LOG IN</span>
-            </Link>
-            <Link
-              href="/signup?redirect=/cart"
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#171513] bg-transparent px-7 py-3.5 text-xs font-bold tracking-wider text-[#171513] transition hover:bg-[#171513] hover:text-white"
-            >
-              <UserPlus size={15} />
-              <span>CREATE ACCOUNT</span>
-            </Link>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  // 2. ORDER PLACED SUCCESS SCREEN
+  // 1. ORDER PLACED SUCCESS SCREEN
   if (orderSuccess) {
     return (
       <section className="bg-[#f5f0e7] px-5 py-20 sm:py-28 font-sans">
@@ -384,14 +461,23 @@ export function CartContent() {
           </div>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-            <Link
-              href="/account"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#171513] px-7 py-3 text-xs font-bold text-white hover:bg-[#a9823b] transition"
-            >
-              <Package size={15} />
-              <span>Track in My Account Orders</span>
-            </Link>
-
+            {orderSuccess.guestTrackingToken ? (
+              <Link
+                href={`/track-order?order=${encodeURIComponent(orderSuccess.order_number)}&token=${encodeURIComponent(orderSuccess.guestTrackingToken)}`}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#171513] px-7 py-3 text-xs font-bold text-white hover:bg-[#a9823b] transition"
+              >
+                <Truck size={15} />
+                <span>Track This Order</span>
+              </Link>
+            ) : user ? (
+              <Link
+                href="/account"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#171513] px-7 py-3 text-xs font-bold text-white hover:bg-[#a9823b] transition"
+              >
+                <Package size={15} />
+                <span>Track in My Account Orders</span>
+              </Link>
+            ) : null}
             <Link
               href="/products"
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-[#dccbb4] bg-white px-7 py-3 text-xs font-bold text-[#1a1714] hover:bg-[#ede5d8] transition"
@@ -404,7 +490,7 @@ export function CartContent() {
     );
   }
 
-  // 3. EMPTY CART STATE
+  // 2. EMPTY CART STATE
   if (cart.length === 0) {
     return (
       <section className="bg-[#f5f0e7] px-5 py-24 sm:py-32">
@@ -743,18 +829,35 @@ export function CartContent() {
                 <label className="block text-xs font-bold uppercase tracking-wider text-[#554e44] mb-2">
                   Payment Method
                 </label>
-                <div className="flex items-center gap-3 p-3.5 rounded-2xl border border-[#a9823b] bg-[#ede5d8]/80 shadow-sm">
-                  <input
-                    type="radio"
-                    name="paymentMethod"
-                    checked={true}
-                    readOnly
-                    className="accent-[#a9823b]"
-                  />
-                  <div>
-                    <span className="block text-xs font-bold text-[#1a1714]">Cash on Delivery (COD)</span>
-                    <span className="text-[11px] text-[#786e60]">Pay cash or scan QR code upon doorstep delivery</span>
-                  </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className={`flex cursor-pointer items-center gap-3 rounded-2xl border p-3.5 shadow-sm transition ${shippingForm.paymentMethod === 'cod' ? 'border-[#a9823b] bg-[#ede5d8]/80' : 'border-[#d5c7b3] bg-white'}`}>
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value="cod"
+                      checked={shippingForm.paymentMethod === 'cod'}
+                      onChange={() => setShippingForm({ ...shippingForm, paymentMethod: 'cod' })}
+                      className="accent-[#a9823b]"
+                    />
+                    <span>
+                      <span className="block text-xs font-bold text-[#1a1714]">Cash on Delivery (COD)</span>
+                      <span className="text-[11px] text-[#786e60]">Pay when your order arrives</span>
+                    </span>
+                  </label>
+                  <label className={`flex cursor-pointer items-center gap-3 rounded-2xl border p-3.5 shadow-sm transition ${shippingForm.paymentMethod === 'online' ? 'border-[#a9823b] bg-[#ede5d8]/80' : 'border-[#d5c7b3] bg-white'}`}>
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value="online"
+                      checked={shippingForm.paymentMethod === 'online'}
+                      onChange={() => setShippingForm({ ...shippingForm, paymentMethod: 'online' })}
+                      className="accent-[#a9823b]"
+                    />
+                    <span>
+                      <span className="block text-xs font-bold text-[#1a1714]">Pay Online</span>
+                      <span className="text-[11px] text-[#786e60]">Cards, UPI and net banking</span>
+                    </span>
+                  </label>
                 </div>
               </div>
 
@@ -802,7 +905,7 @@ export function CartContent() {
                   ) : (
                     <>
                       <ShieldCheck size={16} />
-                      <span>Confirm & Place Order (₹{total.toLocaleString('en-IN')})</span>
+                      <span>{shippingForm.paymentMethod === 'online' ? 'Pay Securely' : `Confirm & Place Order (₹${total.toLocaleString('en-IN')})`}</span>
                     </>
                   )}
                 </button>

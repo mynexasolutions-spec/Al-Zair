@@ -71,9 +71,9 @@ export function middleware(request: NextRequest) {
     }
   }
 
-  // 3. ==================== CUSTOMER ACCOUNT & CART UI PROTECTION ====================
-  if (pathname.startsWith('/account') || pathname === '/cart') {
-    // Unauthenticated visitor trying to access account dashboard or cart -> Redirect to User Login
+  // 3. ==================== CUSTOMER ACCOUNT UI PROTECTION ====================
+  if (pathname.startsWith('/account')) {
+    // Unauthenticated visitor trying to access the account dashboard -> Redirect to User Login
     if (!isCustomerAuthenticated) {
       const loginUrl = new URL('/login', request.url);
       loginUrl.searchParams.set('redirect', pathname);
@@ -115,12 +115,11 @@ export function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     /*
-     * Match all admin routes, customer accounts, cart, auth routes, and protected APIs
+     * Match all admin routes, customer accounts, auth routes, and protected APIs
      */
     '/admin/:path*',
     '/api/admin/:path*',
     '/account/:path*',
-    '/cart',
     '/api/account/:path*',
     '/api/auth/profile',
     '/login',
