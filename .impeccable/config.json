@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "ai-color-palette",
+        "value": "*",
+        "files": [
+          "app/admin/orders/page.tsx"
+        ],
+        "createdAt": "2026-12-04T11:26:28.701Z",
+        "reason": "intentional existing status palette: indigo denotes in-transit orders alongside amber processing and green delivered states; attribution was unknown"
+      }
+    ]
+  }
+}
